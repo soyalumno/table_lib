@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target": "ES2021",
+    "lib": ["ES2021"],
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "stripInternal": false,
+    "strict": true,
+    "skipLibCheck": true,
+    "outDir": "./.types-tmp"
+  },
+  "files": ["src/table.ts", "@types/record.d.ts"]
+}

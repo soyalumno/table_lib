@@ -41,5 +41,11 @@ export default tseslint.config(
       'no-irregular-whitespace': 'off',
       'preserve-caught-error': 'off',
     },
+  },
+  {
+    files: ['tests/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'off',
+    },
   }
 );
