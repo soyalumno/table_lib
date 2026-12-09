@@ -4,6 +4,7 @@
 
 const mockSheet = {
   getMaxRows: () => 1000,
+  getLastRow: () => 1000,
   getMaxColumns: () => 26,
   insertRowsAfter: () => {},
   insertColumnsAfter: () => {},

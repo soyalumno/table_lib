@@ -25,6 +25,8 @@ function doTest_() {
         { name: 'retry_non_transient_throws_once', run: caseRetryNonTransientThrowsOnce_ },
         { name: 'retry_explicit_classes', run: caseRetryExplicitClasses_ },
         { name: 'bulk_update_2000_rows', run: caseBulkUpdate2000Rows_ },
+        { name: 'chunked_read_matches_single', run: caseChunkedReadMatchesSingle_ },
+        { name: 'lazy_append_position', run: caseLazyAppendPosition_ },
     ];
     try {
         cases.forEach((testCase, index) => {
@@ -41,6 +43,17 @@ function doTest_() {
     const summary = `OK ${counts.ok} / NG ${counts.ng} / total ${elapsed}ms`;
     appendVerifyRow_(ssId, [new Date().toISOString(), 'summary', `OK ${counts.ok} / NG ${counts.ng}`, `total ${elapsed}ms`]);
     Logger.log(summary);
+    return { ...counts, elapsed };
+}
+/**
+ * CI 用: GitHub Actions から clasp run で呼ぶ GAS 内検証の入口(doTest_ は名前が _ で終わる非公開関数のため API から呼べない)
+ * NG が1件でもあれば例外を投げる。clasp run は例外でも終了コード0のため、CI 側は --json の error も見る
+ */
+function ciVerify() {
+    const result = doTest_();
+    if (result.ng > 0)
+        throw new Error(`ciVerify: NG ${result.ng}件 (OK ${result.ok}件)。verify シートを確認してください`);
+    return result;
 }
 function runVerifyCase_(ssId, sheet, testCase, counts) {
     const startedAt = Date.now();
@@ -307,6 +320,45 @@ function caseBulkUpdate2000Rows_(ssId) {
     assertVerifyEqual_(tbl.hashes.length, 2000, `expected hashes=2000; actual=${tbl.hashes.length}`);
     return `expected=2000 updated; actual=${tbl.hashes.length}; update=${updateElapsed}ms; mode=single request`;
 }
+function caseChunkedReadMatchesSingle_(ssId) {
+    clearMain_(ssId);
+    // 途中に完全な空行(行4・5・9)を含むデータ。行12〜30は空のまま(末尾の空行はAPIが省く)
+    const blank = { ID: '', name: '', note: '' };
+    const input = [
+        { ID: '1', name: 'one', note: 'n1' },
+        { ID: '2', name: 'two', note: 'n2' },
+        blank,
+        blank,
+        { ID: '5', name: 'five', note: 'n5' },
+        { ID: '6', name: 'six', note: 'n6' },
+        { ID: '7', name: 'seven', note: 'n7' },
+        blank,
+        { ID: '9', name: 'nine', note: 'n9' },
+        { ID: '10', name: 'ten', note: 'n10' },
+    ];
+    resetVerifyTable_(ssId, 'main!A1:C30', ['ID', 'name', 'note'], input);
+    const single = buildVerifyTable_(ssId, 'main!A1:C30');
+    const chunked = buildVerifyTable_(ssId, 'main!A1:C30', false, 7);
+    assertVerifyEqual_(JSON.stringify(chunked.head), JSON.stringify(single.head), `expected head=${JSON.stringify(single.head)}; actual=${JSON.stringify(chunked.head)}`);
+    assertVerifyEqual_(JSON.stringify(chunked.hashes), JSON.stringify(single.hashes), `expected hashes=${JSON.stringify(single.hashes)}; actual=${JSON.stringify(chunked.hashes)}`);
+    assertVerifyEqual_(JSON.stringify(chunked.records.map((record) => record.row)), JSON.stringify(single.records.map((record) => record.row)), 'expected chunked rows equal single rows');
+    assertVerifyEqual_(chunked.findRecord('10')?.row, 11, `expected key 10 at row 11; actual=${chunked.findRecord('10')?.row}`);
+    return `expected=chunkRows 7 equals single read; actual=matched (${single.records.length} records)`;
+}
+function caseLazyAppendPosition_(ssId) {
+    clearMain_(ssId);
+    const initial = makeVerifyRecords_(1, 3, 'lazy-initial');
+    resetVerifyTable_(ssId, 'main!A1:ZZ', ['ID', 'name', 'note'], initial);
+    const first = makeVerifyRecords_(4, 2, 'lazy-first');
+    const second = makeVerifyRecords_(6, 1, 'lazy-second');
+    const tbl = buildVerifyTable_(ssId, 'main!A1:ZZ', true);
+    tbl.appendRecords(first, { postWrite: 'skip' });
+    tbl.appendRecords(second, { postWrite: 'skip' });
+    const raw = readRawValues_(ssId);
+    assertRawTable_(raw, 1, ['ID', 'name', 'note'], [...initial, ...first, ...second]);
+    assertReloadMatches_(ssId, 'main!A1:ZZ', [...initial, ...first, ...second], [2, 3, 4, 5, 6, 7]);
+    return 'expected=appended at rows 5-7 without loading; actual=matched';
+}
 function prepareVerifySheet_(ssId) {
     valuesApi_().batchClear({ ranges: ['verify!A:D'] }, ssId);
     valuesApi_().update({ values: [['timestamp', 'case', 'result', 'detail']] }, ssId, 'verify!A1:D1', { valueInputOption: 'RAW' });
@@ -315,10 +367,10 @@ function appendVerifyRow_(ssId, values) {
     withQuotaRetry_(() => valuesApi_().append({ values: [values] }, ssId, 'verify!A:D', { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' }));
 }
 function clearMain_(ssId) {
-    withQuotaRetry_(() => valuesApi_().batchClear({ ranges: ['main!A1:Z'] }, ssId));
+    withQuotaRetry_(() => valuesApi_().batchClear({ ranges: ['main!A1:ZZ'] }, ssId));
 }
-function buildVerifyTable_(ssId, range, noloading = false) {
-    return buildTable(range, 'ID', { ssId, noloading });
+function buildVerifyTable_(ssId, range, noloading = false, chunkRows) {
+    return buildTable(range, 'ID', { ssId, noloading, chunkRows });
 }
 /**
  * 検証テーブルの初期状態を生の Sheets API 1 回で作る(書き込みクォータ節約のため create/resetTable は使わない。

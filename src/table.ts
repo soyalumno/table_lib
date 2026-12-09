@@ -1,4 +1,4 @@
-/** gas_table_lib v0.15.2 */
+/** gas_table_lib v0.16.2 */
 /** 指定した範囲のテーブルを読み書きするための抽象クラス */
 class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
   /** 見出し行番号 */
@@ -13,11 +13,15 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
   sheet: string;
   /** テーブル範囲 */
   range: string;
+  /** オフセット */
   offset: number;
+  /** 分割読み込みの行数(指定時は常に分割して読む。省略時は1回で読み、応答が大きすぎる場合だけ自動で分割する) */
+  chunkRows?: number;
   /** Hashの主キー */
   primary_key: string;
 
   private _ss?: GoogleAppsScript.Spreadsheet.Spreadsheet;
+  /** スプレッドシートオブジェクト */
   get ss() {
     if (this._ss)
       return this._ss;
@@ -26,6 +30,7 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     return ss;
   }
 
+  /** スプレッドシートID */
   ssId: string;
 
   /** 見出し */
@@ -40,6 +45,9 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
   /** グリッドサイズのキャッシュ(resizeでのSpreadsheetApp読み取り回数を削減) */
   private _maxRows?: number;
   private _maxCols?: number;
+
+  /** シートを1回でも読み込んだか(noloadingのまま追記するときの判定に使う) */
+  private loaded = false;
 
   /** 変換オプション */
   toHashOption?: {
@@ -59,11 +67,13 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
    * Tableクラスコンストラクタ
    * @param range テーブル範囲文字列
    * @param primary_key 主キーのカラム名文字列
+   * @param options オプション(ssId / noloading / offset / chunkRows[分割読み込みの行数。指定時は常に分割して読む])
    */
   constructor(range: string, primary_key = '', options: {
     ssId?: string,
     noloading?: boolean,
     offset?: number,
+    chunkRows?: number,
   } = {}) {
     const [sheet, a1note] = range.split('!');
     this.sheet = sheet;
@@ -83,12 +93,17 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     this.valueRenderOption = 'FORMATTED_VALUE';
     this.toHashOption = { useFirstColumn: true };
     this.offset = options.offset || 0;
+    // 負数は分割の開始行が戻って無限ループに、小数は不正なA1範囲になるため、正の整数以外は受け付けない
+    if (options.chunkRows !== undefined && !(Number.isInteger(options.chunkRows) && options.chunkRows > 0))
+      throw new Error(`Table: chunkRows は正の整数で指定してください (指定値: ${options.chunkRows})`);
+    this.chunkRows = options.chunkRows;
     if (options.noloading !== true)
       this.getExistRecords();
   }
 
   /**
    * ヘッダー行の作成
+   * @param head ヘッダー配列
    */
   create(head: THeader[]) {
     // シートをクリア
@@ -110,7 +125,10 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     this.getExistRecords();
   }
 
-  /** 見出し行の変更 */
+  /**
+   * 見出し行の変更
+   * @param head 新しいヘッダー配列
+   */
   migration(head: THeader[]) {
     // 同じ見出しの場合は何もしない(列数も一致を要求し、先頭部分一致での誤スキップを防ぐ)
     if (head.length === this.head.length && head.every((col, i) => col === this.head[i]))
@@ -138,13 +156,18 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
    * FORMATTED_VALUE: セルの表示される形式で値を取得します。数値や日付は文字列として返されますが、数式は評価された値として返されます。
    * UNFORMATTED_VALUE: セルのフォーマットを無視して、値を取得します。数値や日付も数値型として返されます。
    * FORMULA: セルの数式を取得します。数式が存在する場合はそのまま返されます。
+   * @param option レンダリングオプション
    */
   setValueRenderOption(option: 'FORMATTED_VALUE' | 'UNFORMATTED_VALUE' | 'FORMULA') {
     this.valueRenderOption = option;
     this.getExistRecords();
   }
 
-  /** 見出し名を列名に変換する */
+  /**
+   * 見出し名を列名に変換する
+   * @param key 見出し名
+   * @param nth 同名の見出しが複数あるときの何番目か(0始まり)
+   */
   toCol(key: THeader, nth = 0) {
     const indices = this.head.reduce((acc, v, i) => {
       v === key && acc.push(i);
@@ -157,12 +180,18 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     return this.numeric2Colname(this.colname2number(this.head_col) + index);
   }
 
-  /** 列名を見出し名に変換する */
+  /**
+   * 列名を見出し名に変換する
+   * @param col 列名(アルファベット)
+   */
   toKey(col: string) {
     return this.head[this.colname2number(col) - this.colname2number(this.head_col)];
   }
 
-  /** データが存在する最終行を探す */
+  /**
+   * データが存在する最終行を探す
+   * @param key 探す列の見出し名(省略時は主キー)
+   */
   lastRow(key = this.primary_key) {
     const [last_record] = this.records.filter((r) => r.hash[key] !== '').slice(-1);
     return last_record?.row || this.head_row;
@@ -187,25 +216,18 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     return this.records.find(({ hash }) => hash[key] === value);
   }
 
-  /** 指定した範囲のデータをRow形式で取得 */
+  /**
+   * 指定した範囲のデータをRow形式で取得
+   * @returns レコード配列
+   */
   getExistRecords(): TRow[] {
-    // オフセットがある場合、範囲を調整
-    const ranges = this.offset > 0 ?
-      [
-        `${this.sheet}!${this.head_col}${this.head_row}:${this.tail_col}${this.head_row}`,
-        `${this.sheet}!${this.head_col}${this.head_row + 1 + this.offset}:${this.tail_col}${this.tail_row || ''}`,
-      ] :
-      [this.range];
-
-    // テーブル範囲の２次元配列を取得
-    const resp = this.retry(() => Sheets.Spreadsheets?.Values?.batchGet(this.ssId, {
-      ranges,
-      valueRenderOption: this.valueRenderOption,
-    }));
+    // テーブル範囲の２次元配列を取得(見出し行 + 本文)
+    const grid = this.readRows(this.head_col, this.tail_col, { header: true, body: true }, true);
+    this.loaded = true;
     // レコードのインデックスをクリア
     this.recordMap.clear();
-    const valueRanges = resp?.valueRanges || [];
-    const df = valueRanges.map((vr) => vr.values || []).flat();
+    const df: CellValue[][] = grid.header.length === 0 && grid.body.length === 0 ?
+      [] : [grid.header, ...grid.body];
     if (df.length === 0) {
       this.head = [];
       this.records = [];
@@ -247,7 +269,154 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     return records;
   }
 
-  /** 指定したデータでテーブルを再作成する */
+  /** 応答サイズ超過(413 response too large)のエラーか */
+  private isResponseTooLarge(e: unknown) {
+    const message = e instanceof Error ? e.message : String(e);
+    return /response too large/i.test(message) || /(コード|code):\s*413/i.test(message);
+  }
+
+  /**
+   * 指定した列範囲の見出し行・本文を読む
+   * - chunkRows 未指定: 1回の batchGet で読む。応答が大きすぎる場合だけ、50,000行ずつの分割読み込みに切り替える
+   * - chunkRows 指定: 常にその行数から分割して読む
+   * @param full テーブル全体の列範囲か(true かつ offset=0 のときは this.range をそのまま1回で読む)
+   */
+  private readRows(
+    colFrom: string,
+    colTo: string,
+    part: { header: boolean, body: boolean, bodyStart?: number },
+    full: boolean,
+  ): { header: CellValue[], body: CellValue[][] } {
+    if (this.chunkRows)
+      return this.readRowsChunked(colFrom, colTo, part, this.chunkRows);
+    try {
+      return this.readRowsSingle(colFrom, colTo, part, full);
+    } catch (e) {
+      if (!this.isResponseTooLarge(e))
+        throw e;
+    }
+    const size = 50000;
+    console.warn(`Table: 応答が大きすぎるため、${size}行ずつに分けて読み込みます (テーブル: ${this.range})`);
+    return this.readRowsChunked(colFrom, colTo, part, size);
+  }
+
+  private headerRange(colFrom: string, colTo: string) {
+    return `${this.sheet}!${colFrom}${this.head_row}:${colTo}${this.head_row}`;
+  }
+
+  private bodyRange(colFrom: string, colTo: string, startRow: number, endRow: number) {
+    return `${this.sheet}!${colFrom}${startRow}:${colTo}${isNaN(endRow) ? '' : endRow}`;
+  }
+
+  /** 1回の batchGet で読む */
+  private readRowsSingle(
+    colFrom: string,
+    colTo: string,
+    part: { header: boolean, body: boolean, bodyStart?: number },
+    full: boolean,
+  ): { header: CellValue[], body: CellValue[][] } {
+    const bodyStart = part.bodyStart ?? this.head_row + 1 + this.offset;
+    // 見出し+本文をまとめて読めるのは、テーブル全体で、オフセットが無いときだけ
+    const together = full && part.header && part.body && this.offset === 0;
+    const ranges: string[] = [];
+    if (together) {
+      ranges.push(this.range);
+    } else {
+      if (part.header)
+        ranges.push(this.headerRange(colFrom, colTo));
+      if (part.body)
+        ranges.push(this.bodyRange(colFrom, colTo, bodyStart, this.tail_row));
+    }
+    const resp = this.retry(() => Sheets.Spreadsheets?.Values?.batchGet(this.ssId, {
+      ranges,
+      valueRenderOption: this.valueRenderOption,
+    }));
+    const valueRanges = resp?.valueRanges || [];
+    if (together) {
+      const [header = [], ...body] = valueRanges.map((vr) => vr.values || []).flat();
+      return { header, body };
+    }
+    let i = 0;
+    const header = part.header ? (valueRanges[i++]?.values?.[0] || []) : [];
+    const body = part.body ? (valueRanges[i]?.values || []) : [];
+    return { header, body };
+  }
+
+  /**
+   * 本文を chunk 行ずつ読む(応答が大きすぎるときは行数を半分にして同じ行から読み直す。最小1,000行)
+   * APIは各範囲の末尾の空行を省くため、後ろのチャンクにデータがあるときは空行を補って行番号を保つ
+   */
+  private readRowsChunked(
+    colFrom: string,
+    colTo: string,
+    part: { header: boolean, body: boolean, bodyStart?: number },
+    chunk: number,
+  ): { header: CellValue[], body: CellValue[][] } {
+    const MIN_CHUNK = 1000;
+    const bodyStart = part.bodyStart ?? this.head_row + 1 + this.offset;
+    let endRow = this.tail_row;
+    if (part.body && isNaN(endRow)) {
+      const sheet = this.ss.getSheetByName(this.sheet);
+      if (!sheet)
+        throw new Error(`Table: シート "${this.sheet}" が見つかりません (テーブル: ${this.range})`);
+      // グリッド末尾(getMaxRows)まで読むと、余った空行の範囲にもAPIを呼ぶため、値のある最終行で止める
+      endRow = sheet.getLastRow();
+    }
+    let size = chunk;
+    let header: CellValue[] = [];
+    let headerRead = !part.header;
+    const body: CellValue[][] = [];
+    // 後ろのチャンクにデータがあれば補う空行数(省かれた末尾の空行の累計)
+    let pendingEmpty = 0;
+    let start = bodyStart;
+    while (!headerRead || (part.body && start <= endRow)) {
+      const readBody = part.body && start <= endRow;
+      const stop = readBody ? Math.min(start + size - 1, endRow) : start;
+      const ranges: string[] = [];
+      if (!headerRead)
+        ranges.push(this.headerRange(colFrom, colTo));
+      if (readBody)
+        ranges.push(this.bodyRange(colFrom, colTo, start, stop));
+      let valueRanges: GoogleAppsScript.Sheets.Schema.ValueRange[];
+      try {
+        const resp = this.retry(() => Sheets.Spreadsheets?.Values?.batchGet(this.ssId, {
+          ranges,
+          valueRenderOption: this.valueRenderOption,
+        }));
+        valueRanges = resp?.valueRanges || [];
+      } catch (e) {
+        if (!this.isResponseTooLarge(e) || size <= MIN_CHUNK)
+          throw e;
+        size = Math.max(MIN_CHUNK, Math.floor(size / 2));
+        continue;
+      }
+      let i = 0;
+      if (!headerRead) {
+        header = valueRanges[i++]?.values?.[0] || [];
+        headerRead = true;
+      }
+      if (readBody) {
+        const values = valueRanges[i]?.values || [];
+        const requested = stop - start + 1;
+        if (values.length === 0) {
+          pendingEmpty += requested;
+        } else {
+          for (let n = 0; n < pendingEmpty; n++)
+            body.push([]);
+          body.push(...values);
+          pendingEmpty = requested - values.length;
+        }
+        start = stop + 1;
+      }
+    }
+    return { header, body };
+  }
+
+  /**
+   * 指定したデータでテーブルを再作成する
+   * @param records レコード配列
+   * @param options オプション
+   */
   resetTable(records: THash[] | TRow[], options: {
     postWrite?: 'reload' | 'sync' | 'skip',
     /** @deprecated postWrite を使う */
@@ -276,6 +445,7 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     // プロパティ更新
     const postWrite = options.postWrite || (options.noloading === true ? 'skip' : 'reload');
     if (postWrite === 'sync') {
+      this.loaded = true;
       this.records = records.map((r, i) => {
         const inputHash = Table.isTRow(r) ? r.hash : r;
         const hash = {} as THash;
@@ -298,6 +468,15 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
 
   /**
    * 指定したデータでシートを上書きする(一致するデータが無ければ末尾に追加)
+   *
+   * hash に含まれない列は undefined として送信され、Sheets API は該当セルを既存値のまま保持する(上書きされない)。
+   * 特定の列だけ更新するには `{列: 値}` の最小ハッシュ + rows(書き込み先の行番号)を渡す。
+   * 例: `tbl.updateRecords([{ note: '更新' }], [3])` → 3行目の note 列のみ更新
+   * なお値に文字列 'NaN' を渡した場合も undefined に変換され、該当セルは既存値のまま保持される。
+   *
+   * @param records レコード配列
+   * @param rows 行番号配列
+   * @returns 更新結果
    * @param options.postWrite 書き込み後のメモリ更新方式
    *   - 'reload' (デフォルト): getExistRecords() でシート全行を再読込
    *   - 'sync': applyDirtyRecords() で書き込んだ内容だけメモリにマージ (APIコール0回)
@@ -403,22 +582,30 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     });
   }
 
-  /** recordsの内容をシートに反映 */
+  /**
+   * recordsの内容をシートに反映
+   */
   save() {
     this.updateRecords(this.records, this.records.map((r) => r.row));
   }
 
-  /** 指定したデータをテーブルの末尾に追記する */
+  /**
+   * 指定したデータをテーブルの末尾に追記する
+   * @param records レコード配列
+   * @param options.postWrite 書き込み後のメモリ更新方式
+   * @param options.noloading true時は postWrite: 'skip' として扱う
+   */
   appendRecords(records: THash[] | TRow[], options: {
     postWrite?: 'reload' | 'sync' | 'skip',
     /** @deprecated postWrite を使う */
     noloading?: boolean,
   } = {}) {
-    // 追記用二次元配列を生成
-    const values = records.map((r) => this.toValues(r));
     // シートの末尾に追記
-    if (values.length > 0) {
-      const start_row = this.lastRow() + 1;
+    if (records.length > 0) {
+      // 未読み込み(noloading)のときは、見出しと主キー列だけを読んで追記位置を決める(this.head もここで設定される)
+      const start_row = this.loaded ? this.lastRow() + 1 : this.locateAppendRow();
+      // 追記用二次元配列を生成
+      const values = records.map((r) => this.toValues(r));
       // 必要に応じてグリッドを拡張(append はテーブルを自動検出して末尾に追記するため、既存ヘッダー/データの配置で書き込み行がずれる。書き込み先が確定しているので update を使う)
       this.resize(start_row + values.length - 1, this.colname2number(this.head_col) + this.head.length - 1);
       this.retry(() =>
@@ -439,7 +626,36 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     }
   }
 
-  /** 指定したレコードを削除 */
+  /**
+   * 未読み込みのテーブルで、見出しと主キー列だけを読んで追記先の行番号を返す
+   * (loaded は立てない。次の追記でも主キー列を読み直すので、postWrite 'skip' の連続追記でも位置がずれない)
+   */
+  private locateAppendRow() {
+    const { header } = this.readRows(this.head_col, this.tail_col, { header: true, body: false }, false);
+    const head = header.map((h) => h.toString().trim() as THeader);
+    this.head = head;
+    if (this.primary_key === '')
+      this.primary_key = head[0] || 'id';
+    const index = head.indexOf(this.primary_key as THeader);
+    if (index === -1)
+      throw new Error(`appendRecords: 主キー "${this.primary_key}" の見出しがテーブル "${this.range}" に見つかりません`);
+    const keyCol = this.numeric2Colname(this.colname2number(this.head_col) + index);
+    // offset に関係なく見出しの次の行から読む(offset より前にしかデータが無いときに、既存行へ上書きしないため)
+    const { body } = this.readRows(keyCol, keyCol, { header: false, body: true, bodyStart: this.head_row + 1 }, false);
+    let last = -1;
+    body.forEach((row, i) => {
+      if ((row[0]?.toString() || '') !== '')
+        last = i;
+    });
+    return this.head_row + 1 + last + 1;
+  }
+
+  /**
+   * 指定したレコードを削除
+   * @param records レコード配列
+   * @param options.postWrite 書き込み後のメモリ更新方式
+   * @param options.noloading true時は postWrite: 'skip' として扱う
+   */
   deleteRecords(records: THash[] | TRow[], options: {
     postWrite?: 'reload' | 'sync' | 'skip',
     /** @deprecated postWrite を使う */
@@ -450,6 +666,12 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
       .filter((row) => row !== undefined) as number[];
     this.deleteRecordsFromRow(rows, options);
   }
+  /**
+   * 指定した行のレコードを削除
+   * @param rows 行番号配列
+   * @param options.postWrite 書き込み後のメモリ更新方式
+   * @param options.noloading true時は postWrite: 'skip' として扱う
+   */
   deleteRecordsFromRow(rows: number[], options: {
     postWrite?: 'reload' | 'sync' | 'skip',
     /** @deprecated postWrite を使う */
@@ -479,7 +701,11 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     }
   }
 
-  /** 指定した列でデータを並び替え */
+  /**
+   * 指定した列でデータを並び替え
+   * @param column 列名
+   * @param ascending 昇順フラグ
+   */
   sortRecords(column: THeader, ascending = true) {
     const index = this.head.indexOf(column);
     // 見出しが見つからない場合に-1のまま計算すると誤った列でソートされるため例外を投げる(toColと同様のスタイル)
@@ -491,7 +717,11 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     rng?.createFilter().sort(index + this.colname2number(this.head_col), ascending);
   }
 
-  /** 指定したコールバック関数でグルーピング */
+  /**
+   * 指定したコールバック関数でグルーピング
+   * @param cb グルーピングキーを返すコールバック
+   * @param hashes 対象のHash配列(省略時は全件)
+   */
   groupBy(cb: (hash: THash) => string, hashes?: THash[]) {
     const newMap = new Map<string, THash[]>();
     (hashes || this.hashes).forEach((hash) => {
@@ -503,7 +733,11 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     return newMap;
   };
 
-  // シートのグリッドサイズを変更(縮小は不可)
+  /**
+   * シートのグリッドサイズを変更(縮小は不可)
+   * @param rows 行数
+   * @param columns 列数
+   */
   resize(rows: number, columns: number) {
     // キャッシュ済みサイズで足りる場合はSpreadsheetApp(flush/getMax)へアクセスしない
     if (this._maxRows !== undefined && this._maxCols !== undefined
@@ -526,7 +760,10 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     }
   }
 
-  /** アルファベットを列番号に変換 */
+  /**
+   * アルファベットを列番号に変換
+   * @param column_name 列名(アルファベット)
+   */
   colname2number(column_name: string) {
     const base = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
     const column_number = column_name.toUpperCase().split('').reduce((acc, c) => {
@@ -536,7 +773,10 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     return column_number;
   }
 
-  /** 列番号をアルファベットに変換 */
+  /**
+   * 列番号をアルファベットに変換
+   * @param num 列番号
+   */
   numeric2Colname(num: number) {
     /** アルファベット総数 */
     const RADIX = 26;
@@ -555,6 +795,9 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
 
   /**
    * 指定された関数を実行し、エラーが発生した場合はリトライする
+   * @param callback コールバック関数
+   * @param options オプション
+   * @returns コールバック関数の戻り値
    */
   retry<T>(
     callback: (...args: never[]) => T,
@@ -588,19 +831,35 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     throw new Error('unreachable');
   }
 
-  /** Range.getValuesのラッパー */
+  /**
+   * Range.getValuesのラッパー
+   * @param range 範囲
+   * @returns 値の二次元配列
+   */
   getValues(range: string): CellValue[][] {
     return this.ss.getRange(`${this.sheet}!${range}`).getValues();
   }
-  /** Range.getValueのラッパー */
+  /**
+   * Range.getValueのラッパー
+   * @param range 範囲
+   * @returns 単一の値
+   */
   getValue(range: string): CellValue {
     return this.ss.getRange(`${this.sheet}!${range}`).getValues().flat()[0];
   }
-  /** Range.setValuesのラッパー */
+  /**
+   * Range.setValuesのラッパー
+   * @param range 範囲
+   * @param values 値の二次元配列
+   */
   setValues(range: string, values: CellValue[][]) {
     this.ss.getRange(`${this.sheet}!${range}`).setValues(values);
   }
-  /** Range.setValueのラッパー */
+  /**
+   * Range.setValueのラッパー
+   * @param range 範囲
+   * @param value 値
+   */
   setValue(range: string, value: CellValue) {
     this.ss.getRange(`${this.sheet}!${range}`).setValues([[value]]);
   }
@@ -646,6 +905,12 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
   }
 }
 
+/**
+ * テーブルを構築するヘルパー関数
+ * @param range テーブル範囲文字列
+ * @param primary_key 主キーのカラム名文字列
+ * @returns 新しいTableインスタンス
+ */
 function buildTable<
   THeader extends iHeader,
   TRow extends iRow,
@@ -654,6 +919,7 @@ function buildTable<
   ssId?: string,
   noloading?: boolean,
   offset?: number,
+  chunkRows?: number,
 } = {}): Table<THeader, TRow, THash> {
   return new Table<THeader, TRow, THash>(range, primary_key, options);
 }

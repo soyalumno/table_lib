@@ -12,6 +12,6 @@
   "exclude": [
     "@types/table.d.ts",
     "tests",
-    "vitest.config.ts"
+    "vitest.config.mts"
   ]
 }

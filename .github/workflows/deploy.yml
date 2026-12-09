@@ -1,0 +1,145 @@
+name: Deploy
+
+# main へのマージで、package.json の版にまだ Release が無ければ GAS に push して版を作る
+# - vars.RUN_GAS_VERIFY が 'true' のときだけ、版を作る前に GAS 上の検証(ciVerify)を流す(D3)。'true' 以外なら飛ばす(D2)
+# - 認証は environment production のシークレット CLASPRC_JSON(CI 専用の clasp ログイン)
+# - 途中で失敗して再実行したときは、説明が同じ版のデプロイがあれば版を作り直さず Release だけ作る
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  CLASP: npx -y @google/clasp@3.2.0
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: lint・test・build
+        run: |
+          pnpm run lint
+          pnpm test
+          pnpm run build
+
+      - name: 未リリースの版か確かめる
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          echo "pkg=${PKG}" >> "$GITHUB_OUTPUT"
+          # GAS のデプロイの説明。版とコミットの両方が一致したときだけ、作成済みの版として扱う
+          echo "desc=${PKG} (${GITHUB_SHA:0:7})" >> "$GITHUB_OUTPUT"
+          if gh release list --limit 200 --json name -q '.[].name' | grep -qF "(${PKG})"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "${PKG} はリリース済みのため、デプロイしません"
+          fi
+
+      # GAS に触る前に、Release の本文(CHANGELOG.md の「## [<版>]」の節)があることを確かめる
+      - name: CHANGELOG の節を取り出す
+        if: steps.ver.outputs.skip != 'true'
+        env:
+          PKG: ${{ steps.ver.outputs.pkg }}
+        run: |
+          awk -v h="## [${PKG}]" 'index($0, h) == 1 { on = 1; next } on && /^## / { exit } on { print }' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::CHANGELOG.md に「## [${PKG}]」の節がありません"
+            exit 1
+          fi
+
+      - name: clasp の認証ファイルを置く
+        if: steps.ver.outputs.skip != 'true'
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          printf '%s' "$CLASPRC_JSON" > "$RUNNER_TEMP/clasprc.json"
+          echo "clasp_config_auth=$RUNNER_TEMP/clasprc.json" >> "$GITHUB_ENV"
+
+      # deploy.sh と同じく「版の最も新しいデプロイ」を更新する。説明がすでに「<版> (<コミット>)」なら、前回の実行で版は作成済み
+      - name: 更新するデプロイと、作成済みの版を調べる
+        if: steps.ver.outputs.skip != 'true'
+        id: dep
+        env:
+          DESC: ${{ steps.ver.outputs.desc }}
+        run: |
+          $CLASP --json deployments > "$RUNNER_TEMP/deployments.json"
+          node -e '
+            const fs = require("fs");
+            const raw = fs.readFileSync(process.argv[1], "utf8");
+            const list = JSON.parse(raw.slice(raw.indexOf("["))).filter((d) => d.versionNumber);
+            list.sort((a, b) => b.versionNumber - a.versionNumber);
+            if (!list[0]) { console.error("::error::版付きのデプロイが見つかりません"); process.exit(1); }
+            const out = [`id=${list[0].deploymentId}`];
+            if (list[0].description === process.env.DESC) out.push(`version=${list[0].versionNumber}`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, out.join("\n") + "\n");
+          ' "$RUNNER_TEMP/deployments.json"
+
+      - name: GAS に push(HEAD を更新)
+        if: steps.ver.outputs.skip != 'true' && steps.dep.outputs.version == ''
+        run: $CLASP push -f
+
+      # clasp run は GAS 側で例外が出ても終了コード0で終わるため、--json の結果を見て判定する
+      # 認証ファイルの「run」ユーザー(--use-project-scopes でマニフェストのスコープだけを付けたログイン)で呼ぶ。
+      # 既定ユーザー(push・版の作成用)は clasp の既定スコープで、スクリプトのスコープ(spreadsheets)を持たないため
+      - name: GAS 上の検証(ciVerify)
+        if: steps.ver.outputs.skip != 'true' && steps.dep.outputs.version == '' && vars.RUN_GAS_VERIFY == 'true'
+        run: |
+          $CLASP -u run --json run ciVerify > "$RUNNER_TEMP/verify.json"
+          node -e '
+            const raw = require("fs").readFileSync(process.argv[1], "utf8");
+            const r = JSON.parse(raw.slice(raw.indexOf("{")));
+            if (r.error || !r.response || r.response.ng !== 0) {
+              console.error("::error::GAS 上の検証が通りませんでした", JSON.stringify(r.error || r.response));
+              process.exit(1);
+            }
+            console.log(`OK ${r.response.ok} / NG ${r.response.ng} (${r.response.elapsed}ms)`);
+          ' "$RUNNER_TEMP/verify.json"
+
+      # 利用側が参照する版番号が1つ増える
+      - name: 版を作る
+        if: steps.ver.outputs.skip != 'true' && steps.dep.outputs.version == ''
+        id: deploy
+        env:
+          DESC: ${{ steps.ver.outputs.desc }}
+          DEPLOY_ID: ${{ steps.dep.outputs.id }}
+        run: |
+          $CLASP --json deploy -i "$DEPLOY_ID" -d "$DESC" > "$RUNNER_TEMP/deploy.json"
+          node -e '
+            const fs = require("fs");
+            const raw = fs.readFileSync(process.argv[1], "utf8");
+            const r = JSON.parse(raw.slice(raw.indexOf("{")));
+            if (!r.versionNumber) { console.error("::error::版番号を取得できませんでした"); process.exit(1); }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${r.versionNumber}\n`);
+            console.log(`clasp version ${r.versionNumber} を作りました`);
+          ' "$RUNNER_TEMP/deploy.json"
+
+      - name: タグと Release を作る
+        if: steps.ver.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PKG: ${{ steps.ver.outputs.pkg }}
+          VERSION: ${{ steps.deploy.outputs.version || steps.dep.outputs.version }}
+        run: |
+          gh release create "v${VERSION}" --target "$GITHUB_SHA" --title "v${VERSION} (${PKG})" --notes-file "$RUNNER_TEMP/notes.md"
