@@ -3,7 +3,16 @@
 見出しは `package.json` の版です。main にマージすると、GitHub Actions（`.github/workflows/deploy.yml`）が GAS の版（clasp version）を作り、この節を本文にした Release `v<clasp version>` を作ります。
 デプロイ済みの版は、見出しの後ろに clasp version を書きます。
 
-## [0.16.2] - 未リリース
+## [0.16.3] - 未リリース
+
+### 開発環境
+
+- TypeScript を 6 に、GAS の型定義（`@types/google-apps-script`）を 2.0 に上げた
+  - TypeScript 6 は `@types` の型を自動では読まなくなったため、`tsconfig.json` と `tsconfig.types.json` の `types` に `google-apps-script` を指定した。`tsconfig.types.json` には `rootDir` も指定した（TS5011 への対応）
+  - 型定義 2.0 で `Sheets`（高度なサービス）の型が `undefined` を含むようになったため、`Sheets!.` と書いた
+- GAS で動くコード（`dist/src/*.js`）は、冒頭の版のコメントのほかは変わらない
+
+## [0.16.2] - 2026-12-09（clasp version 17）
 
 0.16.0〜0.16.2 は同じデプロイで出るため、この節にまとめています。
 

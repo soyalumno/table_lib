@@ -1,5 +1,5 @@
 "use strict";
-/** gas_table_lib v0.16.2 */
+/** gas_table_lib v0.16.3 */
 /** 指定した範囲のテーブルを読み書きするための抽象クラス */
 class Table {
     /** スプレッドシートオブジェクト */

@@ -637,7 +637,7 @@ function restoreMain_(
 }
 
 function valuesApi_() {
-  const api = Sheets.Spreadsheets?.Values;
+  const api = Sheets!.Spreadsheets?.Values;
   if (!api)
     throw new Error('Sheets.Spreadsheets.Values is unavailable');
   return api;
