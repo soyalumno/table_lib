@@ -1,4 +1,4 @@
-/** gas_table_lib v0.16.2 */
+/** gas_table_lib v0.16.3 */
 /** 指定した範囲のテーブルを読み書きするための抽象クラス */
 class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
   /** 見出し行番号 */
@@ -108,14 +108,14 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
   create(head: THeader[]) {
     // シートをクリア
     this.retry(() =>
-      Sheets.Spreadsheets?.Values?.batchClear(
+      Sheets!.Spreadsheets?.Values?.batchClear(
         { ranges: [`${this.sheet}!${this.head_col}${this.head_row + 1}:${this.tail_col}${this.tail_row || ''}`] },
         this.ssId,
       ));
 
     // 見出し行を上書き(append はテーブルを自動検出して末尾に追記するため、既存ヘッダー/データの配置で書き込み行がずれる。書き込み先が確定しているので update を使う)
     this.retry(() =>
-      Sheets.Spreadsheets?.Values?.update(
+      Sheets!.Spreadsheets?.Values?.update(
         { values: [head] },
         this.ssId,
         `${this.sheet}!${this.head_col}${this.head_row}`,
@@ -136,13 +136,13 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
 
     // 見出し行をクリア
     this.retry(() =>
-      Sheets.Spreadsheets?.Values?.batchClear(
+      Sheets!.Spreadsheets?.Values?.batchClear(
         { ranges: [`${this.sheet}!${this.head_col}${this.head_row}:${this.tail_col}${this.head_row}`] },
         this.ssId,
       ));
     // 見出し行を上書き(append はテーブルを自動検出して末尾に追記するため、既存ヘッダー/データの配置で書き込み行がずれる。書き込み先が確定しているので update を使う)
     this.retry(() =>
-      Sheets.Spreadsheets?.Values?.update(
+      Sheets!.Spreadsheets?.Values?.update(
         { values: [head] },
         this.ssId,
         `${this.sheet}!${this.head_col}${this.head_row}`,
@@ -327,7 +327,7 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
       if (part.body)
         ranges.push(this.bodyRange(colFrom, colTo, bodyStart, this.tail_row));
     }
-    const resp = this.retry(() => Sheets.Spreadsheets?.Values?.batchGet(this.ssId, {
+    const resp = this.retry(() => Sheets!.Spreadsheets?.Values?.batchGet(this.ssId, {
       ranges,
       valueRenderOption: this.valueRenderOption,
     }));
@@ -379,7 +379,7 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
         ranges.push(this.bodyRange(colFrom, colTo, start, stop));
       let valueRanges: GoogleAppsScript.Sheets.Schema.ValueRange[];
       try {
-        const resp = this.retry(() => Sheets.Spreadsheets?.Values?.batchGet(this.ssId, {
+        const resp = this.retry(() => Sheets!.Spreadsheets?.Values?.batchGet(this.ssId, {
           ranges,
           valueRenderOption: this.valueRenderOption,
         }));
@@ -425,7 +425,7 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
     const values = records.map((r) => this.toValues(r));
     // シートをクリア
     this.retry(() =>
-      Sheets.Spreadsheets?.Values?.batchClear(
+      Sheets!.Spreadsheets?.Values?.batchClear(
         { ranges: [`${this.sheet}!${this.head_col}${this.head_row + 1}:${this.tail_col}${this.tail_row || ''}`] },
         this.ssId,
       ));
@@ -435,7 +435,7 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
       this.resize(start_row + values.length - 1, this.colname2number(this.head_col) + (this.head.length || values[0].length) - 1);
       // シートを上書き
       this.retry(() =>
-        Sheets.Spreadsheets?.Values?.update(
+        Sheets!.Spreadsheets?.Values?.update(
           { values },
           this.ssId,
           `${this.sheet}!${this.head_col}${start_row}`,
@@ -523,7 +523,7 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
 
       // シートを上書き
       this.retry(() =>
-        Sheets.Spreadsheets?.Values?.batchUpdate({
+        Sheets!.Spreadsheets?.Values?.batchUpdate({
           valueInputOption: 'USER_ENTERED',
           data,
         }, this.ssId));
@@ -609,7 +609,7 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
       // 必要に応じてグリッドを拡張(append はテーブルを自動検出して末尾に追記するため、既存ヘッダー/データの配置で書き込み行がずれる。書き込み先が確定しているので update を使う)
       this.resize(start_row + values.length - 1, this.colname2number(this.head_col) + this.head.length - 1);
       this.retry(() =>
-        Sheets.Spreadsheets?.Values?.update(
+        Sheets!.Spreadsheets?.Values?.update(
           { values },
           this.ssId,
           `${this.sheet}!${this.head_col}${start_row}`,
@@ -682,7 +682,7 @@ class Table<THeader extends iHeader, TRow extends iRow, THash extends iHash> {
       values: [this.head.map(() => '')],
     }));
     this.retry(() =>
-      Sheets.Spreadsheets?.Values?.batchUpdate({
+      Sheets!.Spreadsheets?.Values?.batchUpdate({
         valueInputOption: 'USER_ENTERED',
         data
       }, this.ssId));
