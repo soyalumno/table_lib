@@ -21,7 +21,7 @@
     "eslint": "^10.0.0",
     "ncp": "^2.0.0",
     "tsc-watch": "^7.2.1",
-    "typescript": "^5.x.x",
+    "typescript": "^6.x.x",
     "typescript-eslint": "^8.74.0",
     "vitest": "4.1.8"
   }
