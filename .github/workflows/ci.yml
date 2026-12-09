@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: lint
+        run: pnpm run lint
+
+      - name: test（カバレッジ閾値込み）
+        run: pnpm test
+
+      - name: build
+        run: pnpm run build
+
+      - name: 型定義の生成
+        run: pnpm run build:types
+
+      # dist/ と @types/table.d.ts はコミットしているため、ビルドし直した結果と食い違っていないかを見る
+      - name: ビルド結果がコミットと一致するか
+        run: |
+          if ! git diff --exit-code -- dist @types; then
+            echo "::error::dist/ か @types/table.d.ts がコミットと食い違っています。pnpm run build && pnpm run build:types を実行してコミットしてください"
+            exit 1
+          fi

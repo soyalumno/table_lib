@@ -72,6 +72,18 @@ function doTest_() {
   const summary = `OK ${counts.ok} / NG ${counts.ng} / total ${elapsed}ms`;
   appendVerifyRow_(ssId, [new Date().toISOString(), 'summary', `OK ${counts.ok} / NG ${counts.ng}`, `total ${elapsed}ms`]);
   Logger.log(summary);
+  return { ...counts, elapsed };
+}
+
+/**
+ * CI 用: GitHub Actions から clasp run で呼ぶ GAS 内検証の入口(doTest_ は名前が _ で終わる非公開関数のため API から呼べない)
+ * NG が1件でもあれば例外を投げる。clasp run は例外でも終了コード0のため、CI 側は --json の error も見る
+ */
+function ciVerify() {
+  const result = doTest_();
+  if (result.ng > 0)
+    throw new Error(`ciVerify: NG ${result.ng}件 (OK ${result.ok}件)。verify シートを確認してください`);
+  return result;
 }
 
 function runVerifyCase_(

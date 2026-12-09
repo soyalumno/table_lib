@@ -1,0 +1,45 @@
+# Changelog
+
+見出しは `package.json` の版です。main にマージすると、GitHub Actions（`.github/workflows/deploy.yml`）が GAS の版（clasp version）を作り、この節を本文にした Release `v<clasp version>` を作ります。
+デプロイ済みの版は、見出しの後ろに clasp version を書きます。
+
+## [0.16.2] - 未リリース
+
+0.16.0〜0.16.2 は同じデプロイで出るため、この節にまとめています。
+
+### 機能（0.16.0）
+
+- 行数の多いテーブルの読み込みが 413（response too large）で失敗したら、行を区切って読み直す（#1）
+- `chunkRows` オプション: 最初から指定した行数ずつ区切って読む
+- `noloading: true` のテーブルに追記すると、見出しと主キーの列だけを読んで追記位置を決める（#2）
+
+### 開発環境（0.16.1）
+
+- scripts を pnpm 形式に揃え、push の前に lint → test → build を通す
+- テストは `src` を直接 import する（gasAutoExport）。`tests/` も lint の対象にした
+- `src/table.ts` にカバレッジの閾値（lines 92 / branches 82）
+- `@types/table.d.ts` を `pnpm run build:types` で生成する
+
+### CI・デプロイ（0.16.2）
+
+- CI 用の入口 `ciVerify()` を追加（GAS 内検証 `doTest_` を実行し、NG があれば例外を投げる）
+- マニフェストに `executionApi`（MYSELF）と `oauthScopes`（spreadsheets）を追加
+- GitHub Actions: CI（lint・test・build・ビルド結果とコミットの一致）と、main へのマージで版を作るデプロイを追加
+- Dependabot（npm・GitHub Actions、cooldown 7日）を追加
+
+## [0.15.2] - 2026-11-13（clasp version 16）
+
+- 主キーの重複の警告を、読み込み1回につき1行（件数と例3件）にまとめた
+
+## [0.15.1] - 2026-09-21（clasp version 15）
+
+- `save()` で行がずれる不具合を修正
+- `postWrite`（`'reload'` / `'sync'` / `'skip'`）に統一
+- `retry()` は一時的なエラーのときだけリトライする
+- `appendRecords()` の書き込み位置を修正
+- GAS 内検証 `doTest_` を同梱（0.15.0 の変更を含む）
+
+## clasp version 14 - 2026-06-20（`ad48bd5`）
+
+- `updateRecords()` の `noloading` 時に、書き込んだ内容をメモリにマージする（`applyDirtyRecords`）
+- この時点では `package.json` に `version` が無いため、版の番号はありません
