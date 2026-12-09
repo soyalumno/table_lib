@@ -101,10 +101,12 @@ jobs:
         run: $CLASP push -f
 
       # clasp run は GAS 側で例外が出ても終了コード0で終わるため、--json の結果を見て判定する
+      # 認証ファイルの「run」ユーザー(--use-project-scopes でマニフェストのスコープだけを付けたログイン)で呼ぶ。
+      # 既定ユーザー(push・版の作成用)は clasp の既定スコープで、スクリプトのスコープ(spreadsheets)を持たないため
       - name: GAS 上の検証(ciVerify)
         if: steps.ver.outputs.skip != 'true' && steps.dep.outputs.version == '' && vars.RUN_GAS_VERIFY == 'true'
         run: |
-          $CLASP --json run ciVerify > "$RUNNER_TEMP/verify.json"
+          $CLASP -u run --json run ciVerify > "$RUNNER_TEMP/verify.json"
           node -e '
             const raw = require("fs").readFileSync(process.argv[1], "utf8");
             const r = JSON.parse(raw.slice(raw.indexOf("{")));
