@@ -40,6 +40,9 @@ declare class Table<THeader extends iHeader, TRow extends iRow, THash extends iH
   /** オフセット */
   offset: number;
 
+  /** 分割読み込みの行数。指定時は常にこの行数ずつ分割して読む。省略時は1回で読み、応答が大きすぎる(413)場合だけ50,000行から自動で分割する */
+  chunkRows?: number;
+
   /** Hashの主キー */
   primary_key: string;
 
@@ -84,6 +87,8 @@ declare class Table<THeader extends iHeader, TRow extends iRow, THash extends iH
       ssId?: string;
       noloading?: boolean;
       offset?: number;
+      /** 分割読み込みの行数(指定時は常に分割して読む) */
+      chunkRows?: number;
     }
   );
 
@@ -335,6 +340,8 @@ declare function buildTable<THeader extends iHeader, TRow extends iRow, THash ex
     ssId?: string;
     noloading?: boolean;
     offset?: number;
+    /** 分割読み込みの行数(指定時は常に分割して読む) */
+    chunkRows?: number;
   }
 ): Table<THeader, TRow, THash>;
 

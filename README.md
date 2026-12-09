@@ -41,7 +41,7 @@ https://user-images.githubusercontent.com/33917383/236586101-5f837378-581f-4e76-
 
 - clasp version 16 は、`clasp pull --versionNumber 16` の `src/table.js` と tag `v16` の `dist/src/table.js` がmd5一致（2026-11-13確認）
 - clasp version 14 は、`clasp pull --versionNumber 14` の実コードとコミット `ad48bd5` の `src` をビルドした結果がmd5一致（2026-09-21確認）
-- `package.json` の `version` フィールドはこれより後のコミット `50de79f`（0.14.0）で導入されたため、デプロイ版14を厳密な`package.json`バージョン番号に対応させることはできません。現在の`package.json`は`0.15.2`（本ドキュメント更新時点。デプロイ版16と同じ内容）です
+- `package.json` の `version` フィールドはこれより後のコミット `50de79f`（0.14.0）で導入されたため、デプロイ版14を厳密な`package.json`バージョン番号に対応させることはできません。現在の`package.json`は`0.16.0`（本ドキュメント更新時点。未デプロイ。デプロイ版16は`0.15.2`）です
 - **運用注記**: 今後ライブラリを新規デプロイした際は、この表へ「デプロイ版番号 = package.jsonバージョン（コミットハッシュ）: 変更概要」の形式で1行追記してください
 
 ### Tableインスタンスの生成
@@ -139,7 +139,8 @@ constructor(
   options = {
     ssId?: string,            // スプレッドシートID（省略時は現在アクティブなスプレッドシート）
     noloading?: boolean,      // true時、コンストラクタでデータ読み込みを行わない
-    offset?: number           // ヘッダー行と最初のデータ行の間のオフセット行数
+    offset?: number,          // ヘッダー行と最初のデータ行の間のオフセット行数
+    chunkRows?: number        // 指定した行数ずつ分割して読み込む(省略時は1回で読み、413のときだけ自動で分割)
   }
 )
 ```
@@ -155,6 +156,7 @@ constructor(
 | `sheet` | `string` | シート名 |
 | `range` | `string` | テーブル範囲（例: 'シート1!A1:Z100'） |
 | `offset` | `number` | ヘッダー行と最初のデータ行の間のオフセット行数 |
+| `chunkRows` | `number \| undefined` | 分割読み込みの行数（未指定なら1回で読み、応答が大きすぎるときだけ自動で分割） |
 | `primary_key` | `string` | 主キーのカラム名 |
 | `ss` | `GoogleAppsScript.Spreadsheet.Spreadsheet` | スプレッドシートオブジェクト |
 | `ssId` | `string` | スプレッドシートID |
@@ -207,6 +209,19 @@ tbl.updateRecords([{ note: '更新メモ' }], [3]);
 指定したデータをテーブルの末尾に追記します。
 - `options.postWrite`: `'reload'`（デフォルト）は全行再読込、`'sync'`は書き込んだ行をメモリへ追加、`'skip'`はメモリを更新しません
 - `options.noloading`: 非推奨。`true`は`postWrite: 'skip'`として扱います。両方指定した場合は`postWrite`が優先されます
+- `noloading: true`で作って一度も読み込んでいないテーブルでは、見出し行と主キー列だけを読んで追記位置を決めます（テーブル全体は読み込みません）
+
+##### 大きなテーブルへの追記（読み込みなし）
+全行を読み込むと`response too large`になる大きなテーブルでも、`noloading`で作れば見出しと主キー列だけで追記できます。
+
+```javascript
+table_lib.buildTable('sheet!A1:ZZ', 'id', { noloading: true })
+  .appendRecords(records, { postWrite: 'skip' });
+```
+
+- `postWrite`は`'skip'`か`'sync'`を指定してください。既定の`'reload'`は追記のあとに全行を再読込します
+- 読み込みなしの追記は、呼び出しのたびに主キー列を読み直して位置を決めます（`'skip'`で続けて追記しても位置はずれません）
+- 主キー列が空の行は「データなし」として扱います。主キーが見出しに無いときは例外になります
 
 #### `deleteRecords(records: THash[] | TRow[], options = { postWrite?: 'reload' | 'sync' | 'skip', noloading?: boolean })`
 指定したレコードを削除します（行を空白にします）。
@@ -228,6 +243,10 @@ tbl.updateRecords([{ note: '更新メモ' }], [3]);
 
 #### `getExistRecords(): TRow[]`
 テーブル範囲のデータを読み込み、`records`、`hashes`、`head`を更新します。
+- 既定は`batchGet`1回で読み込みます
+- 行数の多いテーブルで`response too large`（413）になったときは、`console.warn`を1行出して50,000行ずつの分割読み込みに自動で切り替えます。それでも413なら行数を半分にして同じ行から読み直し、最小1,000行まで下げます
+- コンストラクタの`chunkRows`を指定すると、最初から指定した行数ずつ分割して読み込みます（終端が`A1:ZZ`のように無いときは、シートの値のある最終行（`getLastRow()`）まで読みます）。`chunkRows`は正の整数で指定してください（それ以外はコンストラクタで例外になります）
+- 分割しても、空行を含めた行番号（`record.row`）は1回で読んだときと同じになります
 
 #### `findRecord(target: THash | TRow)`
 主キーに一致するレコードを返します。
