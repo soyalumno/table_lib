@@ -341,7 +341,7 @@ pnpm run build:types   # @types/table.d.ts を src/table.ts から生成
 
 | デプロイ版(clasp version) | 対応コミット | 主な変更点 |
 |---|---|---|
-| 16（最新） | tag `v16`（0.15.2） | 主キー重複の警告を、読み込み1回につき1行（件数＋例3件）にまとめた |
+| 16 | tag `v16`（0.15.2） | 主キー重複の警告を、読み込み1回につき1行（件数＋例3件）にまとめた |
 | 15 | tag `v15`（0.15.1） | save行ずれ修正・postWrite統一・retry判定・append書き込み位置修正（5f25f01）。GAS内検証 `doTest_` を同梱 |
 | 14 | `ad48bd5` | applyDirtyRecords追加（updateRecordsのnoloading時メモリマージ） |
 | 1〜13 | 対応不明 | clasp versions側に説明文が無く特定不可 |
