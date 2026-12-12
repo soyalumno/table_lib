@@ -324,15 +324,27 @@ pnpm run build:types   # @types/table.d.ts を src/table.ts から生成
 ```
 
 - `@types/table.d.ts`は`src/table.ts`から生成されるファイルです。手で直さず、`pnpm run build:types`で作り直してください（CIが、ビルドし直した結果とコミットの食い違いを検出します）
-- GASの実機でしか確かめられない動作は、`src/test.ts`の`doTest_()`（GAS内検証）で確認します。CIから呼ぶ入口が`ciVerify()`で、NGがあれば例外を投げます
+- GASの実機でしか確かめられない動作は、`src/test.ts`の`doTest_()`（GAS内検証）で確認します。版を出す前に`pnpm run release`から呼ぶ入口が`ciVerify()`で、NGがあれば例外を投げます
 - `pnpm run push`は、lint → test → build を通してから`clasp push`します
 
 ## リリースと版
 
-- `main`へのpush（マージを含む）か手動実行で、GitHub Actions（`.github/workflows/deploy.yml`）が`package.json`の版にまだ Release が無いか確かめ、無ければ clasp の版（clasp version）を作ります。続けて Release `v<clasp version>` を作ります
-- 前回の実行で同じ版・同じコミットの clasp の版を作成済みなら、版を作り直さず Release だけを作ります
-- Release の本文は、`CHANGELOG.md`の`## [<package.jsonの版>]`の節です。節が無いとデプロイは止まります
-- 版を上げるときは、`package.json`の`version`、`src/table.ts`冒頭のコメント、`CHANGELOG.md`の節をそろえます
+GitHub には Google の認証情報を置きません。GAS への push と clasp の版（clasp version）の作成は、手元で`pnpm run release`を実行して行います。
+
+1. 版を上げる PR をマージする（`package.json`の`version`、`src/table.ts`冒頭のコメント、`CHANGELOG.md`の`## [<版>]`の節をそろえる）
+2. `main`の`dist/`が最新の版から変わると、GitHub Actions（`.github/workflows/release.yml`）が「本番反映待ち」の issue を開きます
+3. 手元の`main`で`pnpm run release`を実行します（`scripts/release.sh`）
+   - 出してよい状態か（`main`・未コミットの変更なし・GitHub の`main`と同じ・`CHANGELOG.md`の節あり・未リリースの版）を確かめます
+   - lint・test・build → `clasp push -f` → GAS 上の検証（`ciVerify`）→ clasp の版の作成 → タグ`v<clasp version>`を GitHub に送る
+   - 途中で止まってやり直したときは、同じ版・同じコミットで作成済みの clasp の版を使い直します
+4. タグが届くと、GitHub Actions が`CHANGELOG.md`の節を本文にして Release `v<clasp version> (<版>)` を作り、issue を閉じます
+
+- README や CI だけの変更（`dist/`が変わらないもの）では issue は開かず、版も要りません
+- `ciVerify`は、手元の clasp の「run」という名前のログイン（スコープはマニフェストの`oauthScopes`だけ）で呼びます。初回だけ、リポジトリの直下で次を実行して作ります（`--creds`は、ライブラリを紐付けた GCP プロジェクトの OAuth クライアント（デスクトップ）の JSON）
+  ```bash
+  clasp login -u run --use-project-scopes \
+    --creds <OAuth クライアントの JSON>
+  ```
 - 版ごとの対応は、本リポジトリの [Releases](https://github.com/soyalumno/table_lib/releases) と`CHANGELOG.md`を見てください
 
 ## 版の対応表
@@ -349,4 +361,4 @@ pnpm run build:types   # @types/table.d.ts を src/table.ts から生成
 - clasp version 16 は、`clasp pull --versionNumber 16` の `src/table.js` と tag `v16` の `dist/src/table.js` がmd5一致（2026-11-13確認）
 - clasp version 14 は、`clasp pull --versionNumber 14` の実コードとコミット `ad48bd5` の `src` をビルドした結果がmd5一致（2026-09-21確認）
 - `package.json` の `version` フィールドはこれより後のコミット `50de79f`（0.14.0）で導入されたため、デプロイ版14を厳密な`package.json`バージョン番号に対応させることはできません
-- clasp version 17 以降は、GitHub Actions が作る Release（タグ `v<clasp version>`・タイトルに package.json の版）に記録されるため、この表には足しません
+- clasp version 17 以降は Release（タグ `v<clasp version>`・タイトルに package.json の版）に記録されるため、この表には足しません

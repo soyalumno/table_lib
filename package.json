@@ -7,7 +7,7 @@
     "build:types": "tsc -p tsconfig.types.json && node scripts/build-types.mjs",
     "lint": "eslint src/*.ts tests/*.ts",
     "push": "pnpm run lint && pnpm run test && pnpm run build && clasp push",
-    "deploy:prod": "pnpm run push && ./deploy.sh",
+    "release": "bash scripts/release.sh",
     "watch": "tsc-watch --onSuccess \"pnpm run push\""
   },
   "devDependencies": {

@@ -1,7 +1,15 @@
 # Changelog
 
-見出しは `package.json` の版です。main にマージすると、GitHub Actions（`.github/workflows/deploy.yml`）が GAS の版（clasp version）を作り、この節を本文にした Release `v<clasp version>` を作ります。
+見出しは `package.json` の版です。手元で `pnpm run release` を実行すると GAS の版（clasp version）ができ、GitHub Actions（`.github/workflows/release.yml`）がこの節を本文にした Release `v<clasp version>` を作ります（README「リリースと版」）。
 デプロイ済みの版は、見出しの後ろに clasp version を書きます。
+`[Unreleased]` は、まだ版を上げていない変更のメモです。次に版を上げるとき、その版の節に移します。
+
+## [Unreleased]
+
+### CI・デプロイ
+
+- GitHub に Google の認証情報を置かない運用にした。GitHub Actions からの自動デプロイ（`deploy.yml`）と `deploy.sh`・`deploy:prod` をやめ、手元の `pnpm run release`（`scripts/release.sh`）で push・GAS 上の検証・版の作成を行い、タグ `v<clasp version>` を送る
+- タグが届いたら Release を作り、main の `dist/` が最新の版から変わっていれば「本番反映待ち」の issue を開く・反映したら閉じるワークフロー（`release.yml`・`scripts/release-reminder.sh`）を追加した
 
 ## [0.16.3] - 未リリース
 
