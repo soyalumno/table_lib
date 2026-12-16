@@ -11,6 +11,11 @@
 - GitHub に Google の認証情報を置かない運用にした。GitHub Actions からの自動デプロイ（`deploy.yml`）と `deploy.sh`・`deploy:prod` をやめ、手元の `pnpm run release`（`scripts/release.sh`）で push・GAS 上の検証・版の作成を行い、タグ `v<clasp version>` を送る
 - タグが届いたら Release を作り、main の `dist/` が最新の版から変わっていれば「本番反映待ち」の issue を開く・反映したら閉じるワークフロー（`release.yml`・`scripts/release-reminder.sh`）を追加した
 
+### 開発環境
+
+- 使っていない開発用の依存（`@types/cheerio`・`@typescript-eslint/eslint-plugin`・`@typescript-eslint/parser`）を外した。後ろの2つは `typescript-eslint` が同じ版を含む
+- `typescript-eslint` を 8.75 に、`@types/node` を動かしている Node.js に合わせて 24 系に上げた。Dependabot は `@types/node` のメジャー更新を出さない
+
 ## [0.16.3] - 未リリース
 
 ### 開発環境
