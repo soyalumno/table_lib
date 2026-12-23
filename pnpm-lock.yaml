@@ -12,8 +12,8 @@ importers:
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.16.0(supports-color@7.2.0))
       '@types/google-apps-script':
-        specifier: ^2.0.18
-        version: 2.0.18
+        specifier: ^2.0.19
+        version: 2.0.19
       '@types/node':
         specifier: ^24.19.4
         version: 24.19.4
@@ -283,8 +283,8 @@ packages:
   '@types/estree@1.0.9':
     resolution: {integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==}
 
-  '@types/google-apps-script@2.0.18':
-    resolution: {integrity: sha512-6AeHF9z5waNshMMgb+crW+EIRuwEOdSzwZOcjOkqbddH4t1sXRgeoCJcrgdsT564gekrsXDTDIevzDdvkTpi5w==}
+  '@types/google-apps-script@2.0.19':
+    resolution: {integrity: sha512-H6TarjIyNH9toktEQdqfj8fSySOTUS+jcH92fEijHsfKtjkgXauK8KaGbn7NzrV9fjpRDVVtGPpwEFUeIwLdyQ==}
 
   '@types/json-schema@7.0.15':
     resolution: {integrity: sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==}
@@ -1190,7 +1190,7 @@ snapshots:
 
   '@types/estree@1.0.9': {}
 
-  '@types/google-apps-script@2.0.18': {}
+  '@types/google-apps-script@2.0.19': {}
 
   '@types/json-schema@7.0.15': {}
 

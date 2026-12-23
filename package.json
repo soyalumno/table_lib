@@ -12,7 +12,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/google-apps-script": "^2.0.18",
+    "@types/google-apps-script": "^2.0.19",
     "@types/node": "^24.19.4",
     "@vitest/coverage-v8": "4.1.8",
     "eslint": "^10.16.0",
