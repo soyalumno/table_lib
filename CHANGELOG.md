@@ -15,6 +15,7 @@
 
 - 使っていない開発用の依存（`@types/cheerio`・`@typescript-eslint/eslint-plugin`・`@typescript-eslint/parser`）を外した。後ろの2つは `typescript-eslint` が同じ版を含む
 - `typescript-eslint` を 8.75 に、`@types/node` を動かしている Node.js に合わせて 24 系に上げた。Dependabot は `@types/node` のメジャー更新を出さない
+- 開発用の依存の既知の脆弱性（`pnpm audit` で18件。vitest が使う vite・postcss・nanoid・source-map-js、eslint が使う cross-spawn 等）を解消した。`vitest`・`@vitest/coverage-v8` を 4.1.12 に上げ、間接の依存を今の範囲の中で上げた。配布する `dist/` には影響しない
 
 ## [0.16.3] - 未リリース
 
